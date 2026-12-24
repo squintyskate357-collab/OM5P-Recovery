@@ -1,1 +1,60 @@
+name: Build OM5P-AC Recovery Firmware
 
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential \
+            zstd rsync unzip wget file gawk
+
+      - name: Download Image Builder
+        run: |
+          wget https://downloads.openwrt.org/releases/24.10.3/targets/ath79/generic/openwrt-imagebuilder-24.10.3-ath79-generic.Linux-x86_64.tar.zst
+          tar --zstd -xf openwrt-imagebuilder-*.tar.zst
+          mv openwrt-imagebuilder-*/ builder/
+
+      - name: Configure network
+        run: |
+          mkdir -p builder/files/etc/config
+
+          cat > builder/files/etc/config/network <<'EOF'
+          config interface 'loopback'
+              option device 'lo'
+              option proto 'static'
+              option ipaddr '127.0.0.1'
+              option netmask '255.0.0.0'
+
+          config device
+              option name 'br-lan'
+              option type 'bridge'
+              list ports 'eth0'
+              list ports 'eth1'
+
+          config interface 'lan'
+              option device 'br-lan'
+              option proto 'static'
+              option ipaddr '192.168.1.1'
+              option netmask '255.255.255.0'
+              option ip6assign '60'
+          EOF
+
+      - name: Build firmware
+        run: |
+          cd builder
+          make image \
+            PROFILE="openmesh_om5p-ac-v2" \
+            PACKAGES="luci" \
+            FILES="files"
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: OM5P-AC-Recovery
+          path: builder/bin/targets/ath79/generic/*sysupgrade.bin
